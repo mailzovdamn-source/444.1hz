@@ -41,7 +41,7 @@ if (BUILD_4441HZ_PLUGIN)
     )
     FetchContent_MakeAvailable(juce clap_juce_extensions)
 
-    juce_add_plugin(4441hz
+ juce_add_plugin(4441hz
         COMPANY_NAME              "444.1 hz"
         BUNDLE_ID                 "com.4441hz.synth"
         PLUGIN_MANUFACTURER_CODE  HzHz
@@ -54,6 +54,8 @@ if (BUILD_4441HZ_PLUGIN)
         COPY_PLUGIN_AFTER_BUILD   TRUE
         EDITOR_WANTS_KEYBOARD_FOCUS TRUE
     )
+
+    juce_generate_juce_header(4441hz)
 
     target_sources(4441hz PRIVATE
         src/PluginProcessor.cpp
