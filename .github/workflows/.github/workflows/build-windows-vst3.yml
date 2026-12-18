@@ -22,12 +22,19 @@ jobs:
       - name: Package VST3
         shell: pwsh
         run: |
-          $pluginDir = "build/4441hz_artefacts/Release/VST3"
-          if (!(Test-Path $pluginDir)) {
-            throw "VST3 folder was not found"
+          $pluginDir = Join-Path $env:GITHUB_WORKSPACE "build\4441hz_artefacts\Release\VST3"
+
+          if (-not (Test-Path -LiteralPath $pluginDir)) {
+            throw "VST3 folder was not found: $pluginDir"
           }
-          New-Item -ItemType Directory -Force -Path dist
-          Compress-Archive -Path "$pluginDir/*" -DestinationPath "dist/4441hz-vst3.zip" -Force
+
+          $distDir = Join-Path $env:GITHUB_WORKSPACE "dist"
+          New-Item -ItemType Directory -Force -Path $distDir | Out-Null
+
+          $zipPath = Join-Path $distDir "4441hz-vst3.zip"
+          $sourcePath = Join-Path $pluginDir "*"
+
+          Compress-Archive -Path $sourcePath -DestinationPath $zipPath -Force
 
       - name: Upload VST3
         uses: actions/upload-artifact@v4
