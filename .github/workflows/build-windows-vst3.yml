@@ -28,18 +28,20 @@ jobs:
         shell: pwsh
         run: cmake --build build --config Release --target 4441hz
 
-      - name: Package VST3
+           - name: Package VST3
         shell: pwsh
         run: |
-          $plugin = Get-ChildItem -Path build -Filter "*.vst3" -Recurse | Select-Object -First 1
+          $pluginDir = "build/4441hz_artefacts/Release/VST3"
 
-          if ($null -eq $plugin) {
-            throw "VST3 file was not found"
+          if (!(Test-Path $pluginDir)) {
+            Get-ChildItem -Path build -Recurse -Directory | Select-Object FullName
+            throw "VST3 folder was not found"
           }
 
           New-Item -ItemType Directory -Force -Path dist | Out-Null
+
           Compress-Archive `
-            -Path $plugin.FullName `
+            -Path "$pluginDir/*" `
             -DestinationPath "dist/4441hz-vst3.zip" `
             -Force
 
