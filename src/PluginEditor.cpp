@@ -793,9 +793,246 @@ void PluginEditor::updateTopTabs() {
     styleTab(tabMatrix, activeTopTab == 2);
     styleTab(tabPresets, activeTopTab == 3);
 }
-
 void PluginEditor::updateFxTabVisibility() {
     auto styleFxTab = [](juce::TextButton& b, bool active) {
+        b.setColour(juce::TextButton::buttonColourId, active ? kNeonPurple.withAlpha(0.4f) : juce::Colour::fromRGB(22, 17, 38));
+        b.setColour(juce::TextButton::textColourOffId, active ? juce::Colours::white : kTextMuted);
+    };
+    styleFxTab(fxDelayTab, activeFxTab == 0);
+    styleFxTab(fxReverbTab, activeFxTab == 1);
+    styleFxTab(fxMasterTab, activeFxTab == 2);
+
+    fxCurve1.setMode(activeFxTab == 0 ? 0 : 2);
+    fxCurve2.setMode(activeFxTab == 1 ? 1 : 1);
+    repaint();
+}
+
+void PluginEditor::timerCallback() {
+    scopePhase += 0.14f;
+    osc1Display.repaint();
+    osc2Display.repaint();
+    filterDisplay.repaint();
+    envDisplay.repaint();
+    fxCurve1.repaint();
+    fxCurve2.repaint();
+
+    const float master = processor.valueTreeState().getRawParameterValue("master")->load();
+    const float pulse = 0.25f + 0.18f * std::abs(std::sin(scopePhase * 0.6f));
+    vuMeter.setLevel(juce::jlimit(0.0f, 1.0f, master * pulse));
+
+    repaint(12, getHeight() - 62, 196, 50);
+}
+
+void PluginEditor::drawStar(juce::Graphics& g, juce::Point<float> center, float outerR, float innerR,
+                            float angleRad, juce::Colour stroke, juce::Colour fill) {
+    juce::Path star;
+    for (int i = 0; i < 10; ++i) {
+        const float r = (i % 2 == 0) ? outerR : innerR;
+        const float a = angleRad + i * (juce::MathConstants<float>::pi / 5.0f);
+        const float x = center.x + std::cos(a) * r;
+        const float y = center.y + std::sin(a) * r;
+        if (i == 0) star.startNewSubPath(x, y);
+        else star.lineTo(x, y);
+    }
+    star.closeSubPath();
+    g.setColour(fill);
+    g.fillPath(star);
+    g.setColour(stroke);
+    g.strokePath(star, juce::PathStrokeType(1.6f));
+}
+
+void PluginEditor::drawGrungeTexture(juce::Graphics& g, juce::Rectangle<float> bounds, uint32_t seed,
+                                     bool withLogo, bool rightAlignLogo) {
+    juce::Random rng(static_cast<int64_t>(seed));
+
+    for (int i = 0; i < 18; ++i) {
+        const float cx = bounds.getX() + rng.nextFloat() * bounds.getWidth();
+        const float cy = bounds.getY() + rng.nextFloat() * bounds.getHeight();
+        const float r = 18.0f + rng.nextFloat() * 44.0f;
+        juce::ColourGradient cloud(kNeonPurple.withAlpha(0.16f), cx, cy,
+                                   juce::Colours::transparentBlack, cx + r, cy + r, true);
+        g.setGradientFill(cloud);
+        g.fillEllipse(cx - r, cy - r, r * 2.0f, r * 2.0f);
+    }
+
+    for (int i = 0; i < 95; ++i) {
+        const float sx = bounds.getX() + rng.nextFloat() * bounds.getWidth();
+        const float sy = bounds.getY() + rng.nextFloat() * bounds.getHeight();
+        const float sw = 1.0f + rng.nextFloat() * 4.0f;
+        g.setColour(rng.nextBool() ? kNeonGlow.withAlpha(0.28f) : kBgDeep.withAlpha(0.65f));
+        g.fillRect(sx, sy, sw, 1.5f);
+    }
+
+    if (withLogo) {
+        const float logoX = rightAlignLogo ? bounds.getRight() - 142.0f : bounds.getX() + 14.0f;
+        const float logoY = bounds.getCentreY() - 18.0f;
+
+        g.setFont(juce::Font("Impact", 34.0f, juce::Font::bold));
+        g.setColour(kNeonPurple.withAlpha(0.45f));
+        g.drawText("444.1", static_cast<int>(logoX + 2), static_cast<int>(logoY + 2), 115, 36, juce::Justification::centredLeft);
+        g.setColour(kNeonGlow);
+        g.drawText("444.1", static_cast<int>(logoX), static_cast<int>(logoY), 115, 36, juce::Justification::centredLeft);
+
+        g.setColour(kBgDeep.withAlpha(0.7f));
+        g.drawLine(logoX, logoY + 14.0f, logoX + 105.0f, logoY + 19.0f, 1.4f);
+        g.drawLine(logoX + 10.0f, logoY + 25.0f, logoX + 95.0f, logoY + 22.0f, 1.1f);
+
+        const float starX = rightAlignLogo ? logoX - 24.0f : logoX + 114.0f;
+        drawStar(g, {starX, bounds.getCentreY()}, 15.0f, 6.5f, -0.2f, kNeonGlow, kNeonPurple.withAlpha(0.22f));
+    }
+}
+
+void PluginEditor::drawCardFrame(juce::Graphics& g, juce::Rectangle<float> bounds, const juce::String& title, bool activeGlow) {
+    g.setColour(kCardBg);
+    g.fillRoundedRectangle(bounds, 8.0f);
+
+    if (activeGlow) {
+        g.setColour(kNeonPurple.withAlpha(0.08f));
+        g.drawRoundedRectangle(bounds.expanded(1.0f), 9.0f, 2.0f);
+    }
+    g.setColour(kBorderDim);
+    g.drawRoundedRectangle(bounds, 8.0f, 1.0f);
+
+    if (title.isNotEmpty()) {
+        g.setColour(kTextMain);
+        g.setFont(juce::Font(14.5f, juce::Font::bold));
+        g.drawText(title, static_cast<int>(bounds.getX() + 12.0f), static_cast<int>(bounds.getY() + 8.0f),
+                   140, 22, juce::Justification::centredLeft);
+    }
+}
+void PluginEditor::paint(juce::Graphics& g) {
+    g.fillAll(kBgDeep);
+
+    const float w = static_cast<float>(getWidth());
+    const float h = static_cast<float>(getHeight());
+
+    auto topBar = juce::Rectangle<float>(8.0f, 8.0f, w - 16.0f, 54.0f);
+    g.setColour(kCardHeader);
+    g.fillRoundedRectangle(topBar, 8.0f);
+    g.setColour(kBorderDim);
+    g.drawRoundedRectangle(topBar, 8.0f, 1.0f);
+
+    drawGrungeTexture(g, topBar.withWidth(210.0f), 4441, true, false);
+    drawGrungeTexture(g, topBar.withLeft(w - 220.0f), 4442, false, false);
+    drawStar(g, {w - 34.0f, topBar.getCentreY()}, 16.0f, 7.0f, 0.15f, kNeonGlow, kNeonPurple.withAlpha(0.25f));
+
+    const float presetBoxW = 280.0f;
+    const float presetBoxX = w - 360.0f;
+    auto pBox = juce::Rectangle<float>(presetBoxX, topBar.getY() + 10.0f, presetBoxW, 34.0f);
+    g.setColour(juce::Colour::fromRGB(14, 11, 26));
+    g.fillRoundedRectangle(pBox, 6.0f);
+    g.setColour(kBorderBright);
+    g.drawRoundedRectangle(pBox, 6.0f, 1.0f);
+
+    auto miniScope = juce::Rectangle<float>(12.0f, h - 62.0f, 196.0f, 50.0f);
+    g.setColour(kCardBg);
+    g.fillRoundedRectangle(miniScope, 7.0f);
+    g.setColour(kBorderDim);
+    g.drawRoundedRectangle(miniScope, 7.0f, 1.0f);
+
+    juce::Path miniWave;
+    const float mwX = miniScope.getX() + 10.0f;
+    const float mwW = 92.0f;
+    const float mwY = miniScope.getCentreY();
+    for (int i = 0; i <= 40; ++i) {
+        const float t = static_cast<float>(i) / 40.0f;
+        const float env = std::sin(t * juce::MathConstants<float>::pi);
+        const float y = mwY + std::sin(t * 22.0f + scopePhase) * 11.0f * env;
+        const float x = mwX + t * mwW;
+        if (i == 0) miniWave.startNewSubPath(x, y); else miniWave.lineTo(x, y);
+    }
+    g.setColour(kNeonGlow);
+    g.strokePath(miniWave, juce::PathStrokeType(1.4f));
+
+    g.setColour(kTextMain);
+    g.setFont(juce::Font(13.0f, juce::Font::bold));
+    g.drawText("444.1 hz", static_cast<int>(miniScope.getX() + 108.0f), static_cast<int>(miniScope.getY()),
+               80, 50, juce::Justification::centredLeft);
+
+    const float leftColW = 216.0f;
+    const float mainX = leftColW + 8.0f;
+    const float mainW = w - mainX - 8.0f;
+
+    const float row1Y = 70.0f;
+    const float row1H = 228.0f;
+    const float vuW = 24.0f;
+    const float cardsW = mainW - vuW - 8.0f;
+    const float oscW = (cardsW - 16.0f) * 0.35f;
+    const float fltW = cardsW - 16.0f - oscW * 2.0f;
+
+    drawCardFrame(g, {mainX, row1Y, oscW, row1H}, "OSC 1");
+    drawCardFrame(g, {mainX + oscW + 8.0f, row1Y, oscW, row1H}, "OSC 2");
+    drawCardFrame(g, {mainX + (oscW + 8.0f) * 2.0f, row1Y, fltW, row1H}, "FILTER");
+
+    const float row2Y = row1Y + row1H + 8.0f;
+    const float row2H = 196.0f;
+    const float envW = mainW * 0.45f;
+    const float polyW = 148.0f;
+    const float lfoW = mainW - envW - polyW - 16.0f;
+
+    drawCardFrame(g, {mainX, row2Y, envW, row2H}, "ENVELOPE");
+    drawCardFrame(g, {mainX + envW + 8.0f, row2Y, lfoW, row2H}, "LFO");
+    drawCardFrame(g, {mainX + envW + lfoW + 16.0f, row2Y, polyW, row2H}, "POLY / MONO");
+
+    const float row3Y = row2Y + row2H + 8.0f;
+    const float row3H = h - row3Y - 12.0f;
+    auto fxBounds = juce::Rectangle<float>(mainX, row3Y, mainW, row3H);
+    drawCardFrame(g, fxBounds, "FX");
+
+    auto fxRightBanner = juce::Rectangle<float>(fxBounds.getRight() - 230.0f, fxBounds.getY() + 34.0f,
+                                                222.0f, fxBounds.getHeight() - 42.0f);
+    g.setColour(juce::Colour::fromRGB(15, 11, 28));
+    g.fillRoundedRectangle(fxRightBanner, 6.0f);
+    g.setColour(kBorderDim);
+    g.drawRoundedRectangle(fxRightBanner, 6.0f, 1.0f);
+    drawGrungeTexture(g, fxRightBanner, 4449, true, true);
+}
+
+void PluginEditor::layoutKnobRow(std::vector<KnobUnit*> knobs, juce::Rectangle<int> area) {
+    if (knobs.empty()) return;
+    const int colW = area.getWidth() / static_cast<int>(knobs.size());
+    for (size_t i = 0; i < knobs.size(); ++i) {
+        auto slot = area.removeFromLeft(colW);
+        auto* k = knobs[i];
+        k->valueLabel.setBounds(slot.removeFromBottom(14));
+        k->titleLabel.setBounds(slot.removeFromBottom(13));
+        const int sz = juce::jmin(slot.getWidth(), slot.getHeight());
+        k->slider.setBounds(slot.withSizeKeepingCentre(sz, sz));
+    }
+}
+
+void PluginEditor::resized() {
+    const int w = getWidth();
+    const int h = getHeight();
+
+    int tabX = 236;
+    for (auto* btn : {&tabMain, &tabFx, &tabMatrix, &tabPresets}) {
+        btn->setBounds(tabX, 19, 76, 32);
+        tabX += 82;
+    }
+
+    const int presetBoxW = 280;
+    const int presetBoxX = w - 360;
+    prevPresetBtn.setBounds(presetBoxX + 4, 21, 28, 28);
+    nextPresetBtn.setBounds(presetBoxX + presetBoxW - 32, 21, 28, 28);
+    presetNameDisplay.setBounds(presetBoxX + 34, 21, presetBoxW - 68, 28);
+
+    presetBrowser.setBounds(12, 70, 196, h - 140);
+
+    const int mainX = 224;
+    const int mainW = w - mainX - 8;
+
+    const int row1Y = 70;
+    const int row1H = 228;
+    const int vuW = 24;
+    const int cardsW = mainW - vuW - 8;
+    const int oscW = static_cast<int>((cardsW - 16) * 0.35f);
+    const int fltW = cardsW - 16 - oscW * 2;
+
+    auto osc1Rect = juce::Rectangle<int>(mainX, row1Y, oscW, row1H).reduced(10, 8);
+    osc1WaveBox.setBounds(osc1Rect.getRight() - 125, osc1Rect.getY(), 125, 24);
+    osc1Rect.removeFromTop(30);
+    osc1Display.setBounds(osc1Rect.removeFromTop(102));
     osc1Rect.removeFromTop(6);
     layoutKnobRow({&osc1SubKnob, &osc1DetuneKnob, &osc1MasterKnob}, osc1Rect);
 
