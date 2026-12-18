@@ -191,4 +191,692 @@ void WaveDisplay::paint(juce::Graphics& g) {
     g.setColour(kNeonGlow);
     g.strokePath(wavePath, juce::PathStrokeType(1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 }
-// === КОНЕЦ ЧАСТИ 1 ===
+// ============================================================================
+// FilterDisplay
+// ============================================================================
+FilterDisplay::FilterDisplay(juce::AudioProcessorValueTreeState& apvts) : state(apvts) {}
+
+void FilterDisplay::paint(juce::Graphics& g) {
+    auto bounds = getLocalBounds().toFloat().reduced(1.0f);
+    g.setColour(juce::Colour::fromRGB(12, 9, 23));
+    g.fillRoundedRectangle(bounds, 6.0f);
+    g.setColour(kBorderDim);
+    g.drawRoundedRectangle(bounds, 6.0f, 1.0f);
+
+    const float cutoff = state.getRawParameterValue("cutoff")->load();
+    const float res = state.getRawParameterValue("resonance")->load();
+
+    const float normCut = juce::jlimit(0.05f, 0.95f,
+                                       std::log(cutoff / 40.0f) / std::log(20000.0f / 40.0f));
+
+    const auto inner = bounds.reduced(8.0f, 10.0f);
+    const float passY = inner.getY() + inner.getHeight() * 0.34f;
+    const float floorY = inner.getBottom() - 2.0f;
+    const float cutX = inner.getX() + normCut * inner.getWidth();
+    const float peakY = juce::jmax(inner.getY() + 3.0f, passY - res * inner.getHeight() * 0.32f);
+
+    juce::Path curve;
+    const int steps = 100;
+    for (int i = 0; i <= steps; ++i) {
+        const float t = static_cast<float>(i) / static_cast<float>(steps);
+        const float x = inner.getX() + t * inner.getWidth();
+        const float ratio = (t + 0.001f) / normCut;
+
+        float mag = 1.0f / std::sqrt(1.0f + std::pow(ratio, 6.0f));
+        const float dist = (t - normCut) * 14.0f;
+        const float bump = res * 0.95f * std::exp(-dist * dist);
+        const float total = mag + bump;
+
+        float y = juce::jmap(total, 0.0f, 1.0f, floorY, passY);
+        y = juce::jlimit(inner.getY() + 2.0f, floorY, y);
+
+        if (i == 0) curve.startNewSubPath(x, y);
+        else curve.lineTo(x, y);
+    }
+
+    juce::Path fill(curve);
+    fill.lineTo(inner.getRight(), floorY);
+    fill.lineTo(inner.getX(), floorY);
+    fill.closeSubPath();
+
+    juce::ColourGradient grad(kNeonPurple.withAlpha(0.38f), cutX, peakY,
+                              kNeonPurple.withAlpha(0.03f), cutX, floorY, false);
+    g.setGradientFill(grad);
+    g.fillPath(fill);
+
+    g.setColour(kNeonPurple.withAlpha(0.35f));
+    g.strokePath(curve, juce::PathStrokeType(4.0f));
+    g.setColour(kNeonGlow);
+    g.strokePath(curve, juce::PathStrokeType(1.8f));
+}
+
+// ============================================================================
+// EnvelopeDisplay
+// ============================================================================
+EnvelopeDisplay::EnvelopeDisplay(juce::AudioProcessorValueTreeState& apvts) : state(apvts) {}
+
+void EnvelopeDisplay::paint(juce::Graphics& g) {
+    auto bounds = getLocalBounds().toFloat().reduced(1.0f);
+    g.setColour(juce::Colour::fromRGB(12, 9, 23));
+    g.fillRoundedRectangle(bounds, 6.0f);
+    g.setColour(kBorderDim);
+    g.drawRoundedRectangle(bounds, 6.0f, 1.0f);
+
+    const float att = state.getRawParameterValue("attack")->load();
+    const float dec = state.getRawParameterValue("decay")->load();
+    const float sus = state.getRawParameterValue("sustain")->load();
+    const float rel = state.getRawParameterValue("release")->load();
+
+    const auto inner = bounds.reduced(10.0f, 10.0f);
+    const float w = inner.getWidth();
+    const float baseY = inner.getBottom();
+    const float topY = inner.getY() + 3.0f;
+
+    const float aNorm = std::pow(juce::jlimit(0.0f, 1.0f, att / 5.0f), 0.35f);
+    const float dNorm = std::pow(juce::jlimit(0.0f, 1.0f, dec / 5.0f), 0.35f);
+    const float rNorm = std::pow(juce::jlimit(0.0f, 1.0f, rel / 8.0f), 0.35f);
+
+    const float p0x = inner.getX();
+    const float p1x = p0x + juce::jmax(10.0f, aNorm * w * 0.28f);
+    const float p2x = p1x + juce::jmax(14.0f, dNorm * w * 0.28f);
+    const float p3x = inner.getRight() - juce::jmax(16.0f, rNorm * w * 0.30f);
+    const float p4x = inner.getRight();
+
+    const float susY = juce::jmap(sus, 0.0f, 1.0f, baseY, topY);
+
+    juce::Path envPath;
+    envPath.startNewSubPath(p0x, baseY);
+    envPath.lineTo(p1x, topY);
+    envPath.lineTo(p2x, susY);
+    envPath.lineTo(p3x, susY);
+    envPath.lineTo(p4x, baseY);
+
+    juce::Path fill(envPath);
+    fill.closeSubPath();
+
+    juce::ColourGradient grad(kNeonPurple.withAlpha(0.36f), p1x, topY,
+                              kNeonPurple.withAlpha(0.03f), p1x, baseY, false);
+    g.setGradientFill(grad);
+    g.fillPath(fill);
+
+    g.setColour(kNeonGlow);
+    g.strokePath(envPath, juce::PathStrokeType(1.8f));
+
+    const std::array<juce::Point<float>, 5> pts = {{
+        {p0x, baseY}, {p1x, topY}, {p2x, susY}, {p3x, susY}, {p4x, baseY}
+    }};
+    for (const auto& pt : pts) {
+        g.setColour(kNeonPurple.withAlpha(0.45f));
+        g.fillEllipse(pt.x - 5.0f, pt.y - 5.0f, 10.0f, 10.0f);
+        g.setColour(juce::Colours::white);
+        g.fillEllipse(pt.x - 2.5f, pt.y - 2.5f, 5.0f, 5.0f);
+    }
+}
+
+// ============================================================================
+// LfoDisplay
+// ============================================================================
+void LfoDisplay::paint(juce::Graphics& g) {
+    auto bounds = getLocalBounds().toFloat().reduced(1.0f);
+    g.setColour(juce::Colour::fromRGB(12, 9, 23));
+    g.fillRoundedRectangle(bounds, 6.0f);
+    g.setColour(kBorderDim);
+    g.drawRoundedRectangle(bounds, 6.0f, 1.0f);
+
+    const auto inner = bounds.reduced(10.0f, 10.0f);
+    const float w = inner.getWidth();
+    const float baseY = inner.getBottom();
+    const float topY = inner.getY() + 3.0f;
+
+    juce::Path p;
+    if (shape == 0) {
+        p.startNewSubPath(inner.getX(), baseY);
+        p.lineTo(inner.getCentreX(), topY);
+        p.lineTo(inner.getRight(), baseY);
+    } else if (shape == 1) {
+        for (int i = 0; i <= 60; ++i) {
+            const float t = static_cast<float>(i) / 60.0f;
+            const float v = 0.5f - 0.5f * std::cos(t * juce::MathConstants<float>::twoPi);
+            const float x = inner.getX() + t * w;
+            const float y = juce::jmap(v, 0.0f, 1.0f, baseY, topY);
+            if (i == 0) p.startNewSubPath(x, y); else p.lineTo(x, y);
+        }
+    } else if (shape == 2) {
+        p.startNewSubPath(inner.getX(), baseY);
+        p.lineTo(inner.getRight(), topY);
+        p.lineTo(inner.getRight(), baseY);
+    } else {
+        p.startNewSubPath(inner.getX(), topY);
+        p.lineTo(inner.getCentreX(), topY);
+        p.lineTo(inner.getCentreX(), baseY);
+        p.lineTo(inner.getRight(), baseY);
+    }
+
+    juce::Path fill(p);
+    fill.lineTo(inner.getRight(), baseY);
+    fill.lineTo(inner.getX(), baseY);
+    fill.closeSubPath();
+
+    juce::ColourGradient grad(kNeonPurple.withAlpha(0.35f), inner.getCentreX(), topY,
+                              kNeonPurple.withAlpha(0.03f), inner.getCentreX(), baseY, false);
+    g.setGradientFill(grad);
+    g.fillPath(fill);
+
+    g.setColour(kNeonGlow);
+    g.strokePath(p, juce::PathStrokeType(1.8f));
+
+    g.setColour(juce::Colours::white);
+    g.fillEllipse(inner.getCentreX() - 2.5f, (shape == 0 || shape == 1 ? topY : inner.getCentreY()) - 2.5f, 5.0f, 5.0f);
+}
+
+// ============================================================================
+// FxCurveDisplay
+// ============================================================================
+FxCurveDisplay::FxCurveDisplay(juce::AudioProcessorValueTreeState& apvts, int m) : state(apvts), mode(m) {}
+
+void FxCurveDisplay::paint(juce::Graphics& g) {
+    auto bounds = getLocalBounds().toFloat().reduced(1.0f);
+    g.setColour(juce::Colour::fromRGB(12, 9, 23));
+    g.fillRoundedRectangle(bounds, 5.0f);
+    g.setColour(kBorderDim);
+    g.drawRoundedRectangle(bounds, 5.0f, 1.0f);
+
+    const auto inner = bounds.reduced(6.0f, 6.0f);
+    juce::Path p;
+
+    if (mode == 0) {
+        const float mix = state.getRawParameterValue("delayMix")->load();
+        const float fb = state.getRawParameterValue("delayFeedback")->load();
+        const float time = state.getRawParameterValue("delayTime")->load();
+        const float spacing = juce::jmap(time, 0.02f, 1.8f, 0.10f, 0.24f);
+
+        for (int tap = 0; tap < 6; ++tap) {
+            const float x = inner.getX() + (0.08f + tap * spacing) * inner.getWidth();
+            if (x > inner.getRight()) break;
+            const float amp = (0.25f + mix * 0.75f) * std::pow(juce::jmax(0.2f, fb), static_cast<float>(tap));
+            const float topY = inner.getBottom() - amp * inner.getHeight();
+            g.setColour(kNeonGlow.withAlpha(juce::jlimit(0.2f, 1.0f, amp + 0.25f)));
+            g.drawLine(x, inner.getBottom(), x, topY, 2.2f);
+        }
+        return;
+    }
+
+    const float val = (mode == 1)
+        ? state.getRawParameterValue("reverbMix")->load()
+        : juce::jlimit(0.0f, 1.0f, state.getRawParameterValue("master")->load() / 1.5f);
+
+    for (int i = 0; i <= 40; ++i) {
+        const float t = static_cast<float>(i) / 40.0f;
+        const float yNorm = (mode == 1)
+            ? std::exp(-t * (4.2f - val * 2.6f)) * (0.3f + val * 0.7f)
+            : std::tanh(t * (1.2f + val * 3.5f));
+        const float x = inner.getX() + t * inner.getWidth();
+        const float y = inner.getBottom() - yNorm * inner.getHeight();
+        if (i == 0) p.startNewSubPath(x, y); else p.lineTo(x, y);
+    }
+
+    juce::Path fill(p);
+    fill.lineTo(inner.getRight(), inner.getBottom());
+    fill.lineTo(inner.getX(), inner.getBottom());
+    fill.closeSubPath();
+    g.setColour(kNeonPurple.withAlpha(0.25f));
+    g.fillPath(fill);
+
+    g.setColour(kNeonGlow);
+    g.strokePath(p, juce::PathStrokeType(1.6f));
+}
+// ============================================================================
+// VuMeterComponent
+// ============================================================================
+void VuMeterComponent::setLevel(float newLevel) {
+    level = juce::jmax(newLevel, level * 0.86f);
+    repaint();
+}
+
+void VuMeterComponent::paint(juce::Graphics& g) {
+    auto bounds = getLocalBounds().toFloat().reduced(1.0f);
+    g.setColour(juce::Colour::fromRGB(12, 9, 23));
+    g.fillRoundedRectangle(bounds, 5.0f);
+    g.setColour(kBorderDim);
+    g.drawRoundedRectangle(bounds, 5.0f, 1.0f);
+
+    const int segments = 26;
+    const auto inner = bounds.reduced(3.0f, 5.0f);
+    const float gap = 2.0f;
+    const float segH = (inner.getHeight() - gap * (segments - 1)) / static_cast<float>(segments);
+
+    const int activeCount = static_cast<int>(juce::jlimit(0.0f, 1.0f, level) * segments);
+    for (int i = 0; i < segments; ++i) {
+        const float sy = inner.getBottom() - (i + 1) * segH - i * gap;
+        const bool lit = i < activeCount;
+        if (lit) {
+            g.setColour(i > segments - 4 ? juce::Colour::fromRGB(235, 110, 255) : kNeonPurple);
+        } else {
+            g.setColour(juce::Colour::fromRGB(28, 22, 46));
+        }
+        g.fillRoundedRectangle(inner.getX(), sy, inner.getWidth(), segH, 1.5f);
+    }
+}
+
+// ============================================================================
+// PresetBrowserComponent
+// ============================================================================
+PresetBrowserComponent::PresetBrowserComponent(PluginProcessor& proc) : processor(proc) {
+    searchBox.setTextToShowWhenEmpty("Search presets...", kTextMuted);
+    searchBox.setJustification(juce::Justification::centredLeft);
+    searchBox.onTextChange = [this] { rebuildRows(); };
+    addAndMakeVisible(searchBox);
+
+    listBox.setModel(this);
+    listBox.setRowHeight(24);
+    listBox.setOutlineThickness(0);
+    addAndMakeVisible(listBox);
+
+    rebuildRows();
+}
+
+PresetBrowserComponent::~PresetBrowserComponent() {
+    listBox.setModel(nullptr);
+}
+
+void PresetBrowserComponent::resized() {
+    auto area = getLocalBounds().reduced(8, 8);
+    area.removeFromTop(24);
+    searchBox.setBounds(area.removeFromTop(26));
+    area.removeFromTop(6);
+    listBox.setBounds(area);
+}
+
+void PresetBrowserComponent::paint(juce::Graphics& g) {
+    auto bounds = getLocalBounds().toFloat().reduced(0.5f);
+    g.setColour(kCardBg);
+    g.fillRoundedRectangle(bounds, 8.0f);
+    g.setColour(kBorderDim);
+    g.drawRoundedRectangle(bounds, 8.0f, 1.0f);
+
+    g.setColour(kTextMain);
+    g.setFont(juce::Font(13.5f, juce::Font::bold));
+    g.drawText("PRESETS", 12, 8, getWidth() - 24, 20, juce::Justification::centredLeft);
+}
+
+void PresetBrowserComponent::rebuildRows() {
+    rows.clear();
+    const auto query = searchBox.getText().trim().toLowerCase();
+    const auto& presets = hz444::factoryPresets();
+
+    rows.push_back({true, "v  Wysa 444.1", -1});
+    juce::String lastCat;
+
+    for (int i = 0; i < static_cast<int>(presets.size()); ++i) {
+        const auto& p = presets[static_cast<std::size_t>(i)];
+        const juce::String name(p.name);
+        const juce::String cat(p.category.empty() ? "Factory" : p.category);
+
+        if (query.isNotEmpty() && !name.toLowerCase().contains(query) && !cat.toLowerCase().contains(query))
+            continue;
+
+        if (cat != lastCat) {
+            rows.push_back({true, "    [Folder] " + cat, -1});
+            lastCat = cat;
+        }
+        rows.push_back({false, "      444.1 - " + name, i});
+    }
+    listBox.updateContent();
+    listBox.repaint();
+}
+
+int PresetBrowserComponent::getNumRows() {
+    return static_cast<int>(rows.size());
+}
+
+void PresetBrowserComponent::paintListBoxItem(int rowNumber, juce::Graphics& g, int width, int height, bool) {
+    if (rowNumber < 0 || rowNumber >= static_cast<int>(rows.size())) return;
+    const auto& row = rows[static_cast<std::size_t>(rowNumber)];
+
+    const bool isSelectedPreset = (!row.isCategory && row.presetIndex == currentPresetIndex);
+    if (isSelectedPreset) {
+        g.setColour(kNeonPurple.withAlpha(0.28f));
+        g.fillRoundedRectangle(2.0f, 1.0f, static_cast<float>(width - 4), static_cast<float>(height - 2), 4.0f);
+        g.setColour(kNeonGlow);
+        g.fillRect(2, 3, 3, height - 6);
+    }
+
+    g.setColour(row.isCategory ? kTextMuted : (isSelectedPreset ? juce::Colours::white : kTextMain));
+    g.setFont(juce::Font(12.5f, row.isCategory ? juce::Font::bold : juce::Font::plain));
+    g.drawText(row.label, 6, 0, width - 12, height, juce::Justification::centredLeft, true);
+}
+
+void PresetBrowserComponent::listBoxItemClicked(int rowNumber, const juce::MouseEvent&) {
+    if (rowNumber < 0 || rowNumber >= static_cast<int>(rows.size())) return;
+    const auto& row = rows[static_cast<std::size_t>(rowNumber)];
+    if (!row.isCategory && row.presetIndex >= 0) {
+        selectIndex(row.presetIndex);
+    }
+}
+
+void PresetBrowserComponent::selectIndex(int presetIndex) {
+    const auto& presets = hz444::factoryPresets();
+    if (presets.empty()) return;
+    currentPresetIndex = juce::jlimit(0, static_cast<int>(presets.size()) - 1, presetIndex);
+    processor.loadFactoryPreset(currentPresetIndex);
+    listBox.repaint();
+    if (onPresetSelected)
+        onPresetSelected(currentPresetIndex, getCurrentPresetName());
+}
+
+void PresetBrowserComponent::selectNext() {
+    const int total = static_cast<int>(hz444::factoryPresets().size());
+    if (total > 0) selectIndex((currentPresetIndex + 1) % total);
+}
+
+void PresetBrowserComponent::selectPrevious() {
+    const int total = static_cast<int>(hz444::factoryPresets().size());
+    if (total > 0) selectIndex((currentPresetIndex - 1 + total) % total);
+}
+
+juce::String PresetBrowserComponent::getCurrentPresetName() const {
+    const auto& presets = hz444::factoryPresets();
+    if (currentPresetIndex >= 0 && currentPresetIndex < static_cast<int>(presets.size()))
+        return juce::String(presets[static_cast<std::size_t>(currentPresetIndex)].name);
+    return "wyza lead *";
+}
+// ============================================================================
+// PluginEditor
+// ============================================================================
+PluginEditor::PluginEditor(PluginProcessor& p)
+    : AudioProcessorEditor(&p),
+      processor(p),
+      presetBrowser(p),
+      osc1Display(p.valueTreeState(), "osc1", "", false),
+      osc2Display(p.valueTreeState(), "osc2", "osc2Level", true),
+      filterDisplay(p.valueTreeState()),
+      envDisplay(p.valueTreeState()),
+      fxCurve1(p.valueTreeState(), 0),
+      fxCurve2(p.valueTreeState(), 1) {
+    setLookAndFeel(&lookAndFeel);
+    setSize(1160, 680);
+
+    for (auto* btn : {&tabMain, &tabFx, &tabMatrix, &tabPresets}) {
+        btn->setClickingTogglesState(false);
+        addAndMakeVisible(*btn);
+    }
+    tabMain.onClick = [this] { activeTopTab = 0; updateTopTabs(); };
+    tabFx.onClick = [this] { activeTopTab = 1; activeFxTab = 0; updateFxTabVisibility(); updateTopTabs(); };
+    tabMatrix.onClick = [this] { activeTopTab = 2; updateTopTabs(); };
+    tabPresets.onClick = [this] { activeTopTab = 3; updateTopTabs(); };
+    updateTopTabs();
+
+    addAndMakeVisible(prevPresetBtn);
+    addAndMakeVisible(nextPresetBtn);
+    addAndMakeVisible(presetNameDisplay);
+    presetNameDisplay.setJustificationType(juce::Justification::centred);
+    presetNameDisplay.setFont(juce::Font(14.0f, juce::Font::bold));
+    presetNameDisplay.setColour(juce::Label::textColourId, kTextMain);
+    presetNameDisplay.setText(presetBrowser.getCurrentPresetName(), juce::dontSendNotification);
+
+    prevPresetBtn.onClick = [this] { presetBrowser.selectPrevious(); };
+    nextPresetBtn.onClick = [this] { presetBrowser.selectNext(); };
+    presetBrowser.onPresetSelected = [this](int, const juce::String& name) {
+        presetNameDisplay.setText(name, juce::dontSendNotification);
+        repaint();
+    };
+
+    addAndMakeVisible(presetBrowser);
+
+    // OSC 1
+    osc1WaveBox.addItemList({"Sine", "Saw", "Square", "Triangle"}, 1);
+    addAndMakeVisible(osc1WaveBox);
+    osc1WaveAtt = std::make_unique<ComboAttachment>(processor.valueTreeState(), "osc1", osc1WaveBox);
+    addAndMakeVisible(osc1Display);
+
+    setupKnob(osc1SubKnob, "sub", "SUB", "", 2);
+    setupKnob(osc1DetuneKnob, "detune", "DETUNE", " ct", 1);
+    setupKnob(osc1MasterKnob, "master", "LEVEL", "", 2);
+
+    // OSC 2
+    osc2WaveBox.addItemList({"Sine", "Saw", "Square", "Triangle"}, 1);
+    addAndMakeVisible(osc2WaveBox);
+    osc2WaveAtt = std::make_unique<ComboAttachment>(processor.valueTreeState(), "osc2", osc2WaveBox);
+    addAndMakeVisible(osc2Display);
+
+    setupKnob(osc2LevelKnob, "osc2Level", "BLEND", "", 2);
+    setupKnob(osc2DetuneKnob, "detune", "DETUNE", " ct", 1);
+    setupKnob(osc2SubKnob, "sub", "SUB", "", 2);
+
+    // FILTER
+    addAndMakeVisible(filterDisplay);
+    setupKnob(cutoffKnob, "cutoff", "CUTOFF", "", 0, true);
+    setupKnob(resKnob, "resonance", "RES", "", 2);
+    setupKnob(filterMasterKnob, "master", "OUTPUT", "", 2);
+
+    addAndMakeVisible(vuMeter);
+
+    // ENVELOPE
+    addAndMakeVisible(envDisplay);
+    for (auto* b : {&envBtnA, &envBtnD, &envBtnS, &envBtnR}) addAndMakeVisible(*b);
+    setupKnob(attackKnob, "attack", "ATTACK", "s", 2);
+    setupKnob(decayKnob, "decay", "DECAY", "s", 2);
+    setupKnob(sustainKnob, "sustain", "SUSTAIN", "", 2);
+    setupKnob(releaseKnob, "release", "RELEASE", "s", 2);
+
+    // LFO
+    addAndMakeVisible(lfoDisplay);
+    for (auto* b : {&lfoBtn1, &lfoBtn2, &lfoBtn3}) addAndMakeVisible(*b);
+    lfoShapeBox.addItemList({"Triangle", "Sine", "Saw", "Square"}, 1);
+    lfoShapeBox.setSelectedId(1, juce::dontSendNotification);
+    lfoShapeBox.onChange = [this] { lfoDisplay.setShape(lfoShapeBox.getSelectedItemIndex()); };
+    addAndMakeVisible(lfoShapeBox);
+
+    lfoRateMockKnob.slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+    lfoRateMockKnob.slider.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+    lfoRateMockKnob.slider.setRange(0.1, 16.0, 0.1);
+    lfoRateMockKnob.slider.setValue(4.0, juce::dontSendNotification);
+    lfoRateMockKnob.titleLabel.setText("RATE", juce::dontSendNotification);
+    lfoRateMockKnob.valueLabel.setText("1/4", juce::dontSendNotification);
+    addAndMakeVisible(lfoRateMockKnob.slider);
+    addAndMakeVisible(lfoRateMockKnob.titleLabel);
+    addAndMakeVisible(lfoRateMockKnob.valueLabel);
+
+    lfoAmountMockKnob.slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+    lfoAmountMockKnob.slider.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+    lfoAmountMockKnob.slider.setRange(0.0, 1.0, 0.01);
+    lfoAmountMockKnob.slider.setValue(0.5, juce::dontSendNotification);
+    lfoAmountMockKnob.titleLabel.setText("AMOUNT", juce::dontSendNotification);
+    lfoAmountMockKnob.valueLabel.setText("0.50", juce::dontSendNotification);
+    lfoAmountMockKnob.slider.onValueChange = [this] {
+        lfoAmountMockKnob.valueLabel.setText(juce::String(lfoAmountMockKnob.slider.getValue(), 2), juce::dontSendNotification);
+    };
+    addAndMakeVisible(lfoAmountMockKnob.slider);
+    addAndMakeVisible(lfoAmountMockKnob.titleLabel);
+    addAndMakeVisible(lfoAmountMockKnob.valueLabel);
+
+    // POLY / MONO
+    addAndMakeVisible(polyBtn);
+    addAndMakeVisible(monoBtn);
+    polySpreadMockKnob.slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+    polySpreadMockKnob.slider.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+    polySpreadMockKnob.slider.setRange(0.0, 1.0, 0.01);
+    polySpreadMockKnob.slider.setValue(0.2, juce::dontSendNotification);
+    polySpreadMockKnob.titleLabel.setText("SPREAD", juce::dontSendNotification);
+    polySpreadMockKnob.valueLabel.setText("0.20", juce::dontSendNotification);
+    polySpreadMockKnob.slider.onValueChange = [this] {
+        polySpreadMockKnob.valueLabel.setText(juce::String(polySpreadMockKnob.slider.getValue(), 2), juce::dontSendNotification);
+    };
+    addAndMakeVisible(polySpreadMockKnob.slider);
+    addAndMakeVisible(polySpreadMockKnob.titleLabel);
+    addAndMakeVisible(polySpreadMockKnob.valueLabel);
+
+    // FX RACK
+    for (auto* t : {&fxDelayTab, &fxReverbTab, &fxMasterTab}) addAndMakeVisible(*t);
+    fxDelayTab.onClick = [this] { activeFxTab = 0; updateFxTabVisibility(); };
+    fxReverbTab.onClick = [this] { activeFxTab = 1; updateFxTabVisibility(); };
+    fxMasterTab.onClick = [this] { activeFxTab = 2; updateFxTabVisibility(); };
+
+    addAndMakeVisible(fxCurve1);
+    addAndMakeVisible(fxCurve2);
+
+    setupKnob(delayMixKnob, "delayMix", "DELAY MIX", "", 2);
+    setupKnob(delayTimeKnob, "delayTime", "TIME", "s", 2);
+    setupKnob(delayFeedbackKnob, "delayFeedback", "FEEDBACK", "", 2);
+
+    setupKnob(reverbMixKnob, "reverbMix", "REVERB MIX", "", 2);
+    setupKnob(masterGainKnob, "master", "MASTER", "", 2);
+    setupKnob(subMixKnob, "sub", "SUB LEVEL", "", 2);
+
+    for (auto* lbl : {&lfoRateMockKnob.titleLabel, &lfoAmountMockKnob.titleLabel, &polySpreadMockKnob.titleLabel}) {
+        lbl->setJustificationType(juce::Justification::centred);
+        lbl->setFont(juce::Font(10.0f, juce::Font::bold));
+        lbl->setColour(juce::Label::textColourId, kTextMuted);
+    }
+    for (auto* lbl : {&lfoRateMockKnob.valueLabel, &lfoAmountMockKnob.valueLabel, &polySpreadMockKnob.valueLabel}) {
+        lbl->setJustificationType(juce::Justification::centred);
+        lbl->setFont(juce::Font(11.0f, juce::Font::bold));
+        lbl->setColour(juce::Label::textColourId, kTextMain);
+    }
+
+    updateFxTabVisibility();
+    startTimerHz(30);
+}
+
+PluginEditor::~PluginEditor() {
+    stopTimer();
+    setLookAndFeel(nullptr);
+}
+
+void PluginEditor::setupKnob(KnobUnit& unit, const juce::String& paramId, const juce::String& title,
+                             const juce::String& suffix, int decimals, bool isHz) {
+    unit.suffix = suffix;
+    unit.decimals = decimals;
+    unit.isHz = isHz;
+
+    unit.slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+    unit.slider.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+    addAndMakeVisible(unit.slider);
+
+    unit.titleLabel.setText(title, juce::dontSendNotification);
+    unit.titleLabel.setJustificationType(juce::Justification::centred);
+    unit.titleLabel.setFont(juce::Font(10.0f, juce::Font::bold));
+    unit.titleLabel.setColour(juce::Label::textColourId, kTextMuted);
+    addAndMakeVisible(unit.titleLabel);
+
+    unit.valueLabel.setJustificationType(juce::Justification::centred);
+    unit.valueLabel.setFont(juce::Font(11.0f, juce::Font::bold));
+    unit.valueLabel.setColour(juce::Label::textColourId, kTextMain);
+    addAndMakeVisible(unit.valueLabel);
+
+    unit.attachment = std::make_unique<SliderAttachment>(processor.valueTreeState(), paramId, unit.slider);
+    unit.slider.onValueChange = [this, &unit] { updateValueLabel(unit); };
+    updateValueLabel(unit);
+}
+
+void PluginEditor::updateValueLabel(KnobUnit& unit) {
+    const double val = unit.slider.getValue();
+    juce::String text;
+    if (unit.isHz) {
+        if (val >= 1000.0)
+            text = juce::String(val / 1000.0, 1) + "k";
+        else
+            text = juce::String(static_cast<int>(val)) + " Hz";
+    } else {
+        text = juce::String(val, unit.decimals) + unit.suffix;
+    }
+    unit.valueLabel.setText(text, juce::dontSendNotification);
+}
+
+void PluginEditor::updateTopTabs() {
+    auto styleTab = [](juce::TextButton& b, bool active) {
+        b.setColour(juce::TextButton::buttonColourId, active ? kNeonPurple.withAlpha(0.35f) : juce::Colour::fromRGB(20, 15, 34));
+        b.setColour(juce::TextButton::textColourOffId, active ? juce::Colours::white : kTextMuted);
+    };
+    styleTab(tabMain, activeTopTab == 0);
+    styleTab(tabFx, activeTopTab == 1);
+    styleTab(tabMatrix, activeTopTab == 2);
+    styleTab(tabPresets, activeTopTab == 3);
+}
+
+void PluginEditor::updateFxTabVisibility() {
+    auto styleFxTab = [](juce::TextButton& b, bool active) {
+    osc1Rect.removeFromTop(6);
+    layoutKnobRow({&osc1SubKnob, &osc1DetuneKnob, &osc1MasterKnob}, osc1Rect);
+
+    auto osc2Rect = juce::Rectangle<int>(mainX + oscW + 8, row1Y, oscW, row1H).reduced(10, 8);
+    osc2WaveBox.setBounds(osc2Rect.getRight() - 125, osc2Rect.getY(), 125, 24);
+    osc2Rect.removeFromTop(30);
+    osc2Display.setBounds(osc2Rect.removeFromTop(102));
+    osc2Rect.removeFromTop(6);
+    layoutKnobRow({&osc2LevelKnob, &osc2DetuneKnob, &osc2SubKnob}, osc2Rect);
+
+    auto fltRect = juce::Rectangle<int>(mainX + (oscW + 8) * 2, row1Y, fltW, row1H).reduced(10, 8);
+    fltRect.removeFromTop(30);
+    filterDisplay.setBounds(fltRect.removeFromTop(102));
+    fltRect.removeFromTop(6);
+    layoutKnobRow({&cutoffKnob, &resKnob, &filterMasterKnob}, fltRect);
+
+    vuMeter.setBounds(mainX + mainW - vuW, row1Y, vuW, row1H);
+
+    const int row2Y = row1Y + row1H + 8;
+    const int row2H = 196;
+    const int envW = static_cast<int>(mainW * 0.45f);
+    const int polyW = 148;
+    const int lfoW = mainW - envW - polyW - 16;
+
+    auto envRect = juce::Rectangle<int>(mainX, row2Y, envW, row2H).reduced(10, 8);
+    int adsrBtnX = envRect.getX() + 115;
+    for (auto* b : {&envBtnA, &envBtnD, &envBtnS, &envBtnR}) {
+        b->setBounds(adsrBtnX, envRect.getY(), 24, 22);
+        adsrBtnX += 28;
+    }
+    envRect.removeFromTop(28);
+    auto envDisplayArea = envRect.removeFromLeft(static_cast<int>(envRect.getWidth() * 0.46f));
+    envDisplay.setBounds(envDisplayArea);
+    envRect.removeFromLeft(8);
+    layoutKnobRow({&attackKnob, &decayKnob, &sustainKnob, &releaseKnob}, envRect.reduced(0, 26));
+
+    auto lfoRect = juce::Rectangle<int>(mainX + envW + 8, row2Y, lfoW, row2H).reduced(10, 8);
+    int lfoBtnX = lfoRect.getX() + 52;
+    for (auto* b : {&lfoBtn1, &lfoBtn2, &lfoBtn3}) {
+        b->setBounds(lfoBtnX, lfoRect.getY(), 24, 22);
+        lfoBtnX += 28;
+    }
+    lfoShapeBox.setBounds(lfoRect.getRight() - 102, lfoRect.getY(), 102, 22);
+    lfoRect.removeFromTop(28);
+    auto lfoDispArea = lfoRect.removeFromLeft(static_cast<int>(lfoRect.getWidth() * 0.56f));
+    lfoDisplay.setBounds(lfoDispArea);
+    lfoRect.removeFromLeft(8);
+    layoutKnobRow({&lfoRateMockKnob, &lfoAmountMockKnob}, lfoRect.reduced(0, 26));
+
+    auto polyRect = juce::Rectangle<int>(mainX + envW + lfoW + 16, row2Y, polyW, row2H).reduced(10, 8);
+    polyRect.removeFromTop(30);
+    auto modeRow = polyRect.removeFromTop(28);
+    polyBtn.setBounds(modeRow.removeFromLeft(modeRow.getWidth() / 2).reduced(2, 0));
+    monoBtn.setBounds(modeRow.reduced(2, 0));
+    polyRect.removeFromTop(10);
+    layoutKnobRow({&polySpreadMockKnob}, polyRect.reduced(16, 4));
+
+    const int row3Y = row2Y + row2H + 8;
+    const int row3H = h - row3Y - 12;
+    auto fxRect = juce::Rectangle<int>(mainX, row3Y, mainW, row3H).reduced(10, 6);
+
+    int fxTabX = fxRect.getX() + 48;
+    for (auto* t : {&fxDelayTab, &fxReverbTab, &fxMasterTab}) {
+        t->setBounds(fxTabX, fxRect.getY(), 86, 24);
+        fxTabX += 92;
+    }
+
+    fxRect.removeFromTop(30);
+    fxRect.removeFromRight(234);
+
+    auto c1Area = fxRect.removeFromLeft(115);
+    fxCurve1.setBounds(c1Area.reduced(2, 4));
+    fxRect.removeFromLeft(6);
+
+    auto knobsLeft = fxRect.removeFromLeft(220);
+    layoutKnobRow({&delayMixKnob, &delayTimeKnob, &delayFeedbackKnob}, knobsLeft);
+    fxRect.removeFromLeft(8);
+
+    auto c2Area = fxRect.removeFromLeft(115);
+    fxCurve2.setBounds(c2Area.reduced(2, 4));
+    fxRect.removeFromLeft(6);
+
+    layoutKnobRow({&reverbMixKnob, &masterGainKnob, &subMixKnob}, fxRect);
+}
