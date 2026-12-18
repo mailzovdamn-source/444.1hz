@@ -1,34 +1,19 @@
 name: Build 444.1 hz VST3
-
 on:
   workflow_dispatch: {}
-
 jobs:
   build:
     runs-on: windows-latest
-
     steps:
-      - name: Checkout source
+      - name: Checkout
         uses: actions/checkout@v4
-
       - name: Configure CMake
-        shell: pwsh
         run: cmake -S . -B build -G "Visual Studio 18 2026" -A x64
-
       - name: Build VST3
-        shell: pwsh
         run: cmake --build build --config Release --target 4441hz_VST3
-
       - name: Package VST3
         shell: pwsh
-        run: |
-          $pluginDir = "build/4441hz_artefacts/Release/VST3"
-          if (!(Test-Path $pluginDir)) {
-            throw "VST3 folder was not found"
-          }
-          New-Item -ItemType Directory -Force -Path dist
-          Compress-Archive -Path "$pluginDir/*" -DestinationPath "dist/4441hz-vst3.zip" -Force
-
+        run: powershell -NoProfile -Command "$d='build/4441hz_artefacts/Release/VST3'; if (!(Test-Path $d)) { throw 'VST3 folder was not found' }; New-Item -ItemType Directory -Force dist | Out-Null; Compress-Archive -Path ($d + '/*') -DestinationPath 'dist/4441hz-vst3.zip' -Force"
       - name: Upload VST3
         uses: actions/upload-artifact@v4
         with:
