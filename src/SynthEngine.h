@@ -45,8 +45,7 @@ public:
     void allNotesOff();
 
     // output must point to at least numChannels arrays of numSamples floats.
-    void render(float** output, int numChannels, int numSamples);
-
+    void render(float* const* output, int numChannels, int numSamples);
 private:
     enum class EnvelopeStage : std::uint8_t { off, attack, decay, sustain, release };
 
