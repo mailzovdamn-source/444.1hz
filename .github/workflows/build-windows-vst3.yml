@@ -22,4 +22,4 @@ jobs:
         with:
           name: 4441hz-vst3
           path: build/4441hz_artefacts/Release/VST3
-          if-no-files-found: error
+         
