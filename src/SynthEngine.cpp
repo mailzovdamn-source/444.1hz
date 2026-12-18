@@ -169,8 +169,7 @@ float SynthEngine::nextSample(Voice& voice) {
     const auto mixed = (osc1 * 0.75f + osc2 * 0.35f + sub * 0.25f) * voice.velocity;
     return processFilter(mixed, voice) * voice.envelope;
 }
-
-void SynthEngine::render(float** output, int numChannels, int numSamples) {
+void SynthEngine::render(float* const* output, int numChannels, int numSamples) {
     if (output == nullptr || numChannels <= 0 || numSamples <= 0)
         return;
 
