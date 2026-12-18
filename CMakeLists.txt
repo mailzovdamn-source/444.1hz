@@ -57,10 +57,15 @@ if (BUILD_4441HZ_PLUGIN)
 
     juce_generate_juce_header(4441hz)
 
-    target_sources(4441hz PRIVATE
-        src/PluginProcessor.cpp
-        src/PluginEditor.cpp
-    )
+target_compile_definitions(4441hz
+    PUBLIC
+    JUCE_VST3_CAN_REPLACE_VST2=0
+)
+
+target_sources(4441hz PRIVATE
+    src/PluginProcessor.cpp
+    src/PluginEditor.cpp
+)
     target_link_libraries(4441hz PRIVATE
         4441hz_dsp
         juce::juce_audio_utils
