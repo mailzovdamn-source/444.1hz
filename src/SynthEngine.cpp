@@ -235,3 +235,116 @@ void SynthEngine::advanceEnvelope(Voice& voice) {
             break;
     }
 }
+float SynthEngine::processFilter(float input, Voice& voice, float modCutoffHz) {
+    const auto clampedCutoff = std::clamp(modCutoffHz, 40.0f, static_cast<float>(sampleRate_ * 0.45));
+    const auto normalizedCutoff = std::clamp(clampedCutoff / static_cast<float>(sampleRate_), 0.001f, 0.45f);
+    const auto coefficient = 2.0f * std::sin(static_cast<float>(pi) * normalizedCutoff);
+    const auto resonance = params_.resonance * 0.78f;
+    const auto driven = input - resonance * voice.filterState;
+    voice.filterState += coefficient * (driven - voice.filterState);
+    return voice.filterState;
+}
+
+float SynthEngine::nextSample(Voice& voice, float lfoValue) {
+    advanceEnvelope(voice);
+    if (!voice.active)
+        return 0.0f;
+
+    if (params_.monoMode && params_.glideSeconds > 0.001f) {
+        const double glideCoeff = 1.0 - std::exp(-1.0 / (params_.glideSeconds * sampleRate_));
+        voice.currentFreq += (voice.targetFreq - voice.currentFreq) * glideCoeff;
+    } else {
+        voice.currentFreq = voice.targetFreq;
+    }
+
+    const double pitchModSemis = static_cast<double>(lfoValue * params_.lfo1ToPitch * 12.0f);
+    const double baseFrequency = voice.currentFreq * std::pow(2.0, pitchModSemis / 12.0);
+    const float modWtPos = clamp01(params_.wtPosition + lfoValue * params_.lfo1ToWtPos * 0.5f);
+
+    auto sample = std::atomic_load(&activeSample_);
+    float mixed = 0.0f;
+
+    if (params_.sampleMode && sample != nullptr && !sample->isWavetable && !sample->left.empty()) {
+        const double rootFreq = midiToFrequency(static_cast<double>(sample->rootMidiNote));
+        const double tuneMult = std::pow(2.0, static_cast<double>(params_.sampleTuneSemis) / 12.0);
+        const double pitchRatio = (baseFrequency / rootFreq) * tuneMult;
+        const float oneShotSample = readOneShot(voice, pitchRatio, *sample) * params_.sampleGain;
+        const float sub = static_cast<float>(std::sin(2.0 * pi * voice.phaseSub)) * params_.subLevel;
+        voice.phaseSub += (baseFrequency * 0.5) / sampleRate_;
+        mixed = (oneShotSample + sub * 0.35f) * voice.velocity;
+    } else {
+        const auto increment1 = baseFrequency / sampleRate_;
+        const auto increment2 = baseFrequency * std::pow(2.0, params_.detuneCents / 1200.0) / sampleRate_;
+        const auto incrementSub = (baseFrequency * 0.5) / sampleRate_;
+
+        const auto osc1 = oscillator(voice.phase1, params_.oscillator1, modWtPos, sample.get());
+        const auto osc2 = oscillator(voice.phase2, params_.oscillator2, modWtPos, sample.get()) * params_.oscillator2Level;
+        const auto sub = static_cast<float>(std::sin(2.0 * pi * voice.phaseSub)) * params_.subLevel;
+        voice.phase1 += increment1;
+        voice.phase2 += increment2;
+        voice.phaseSub += incrementSub;
+
+        mixed = (osc1 * 0.75f + osc2 * 0.35f + sub * 0.25f) * voice.velocity;
+    }
+
+    const float cutoffMod = params_.cutoffHz * std::pow(2.0f, lfoValue * params_.lfo1ToCutoff * 3.0f);
+    return processFilter(mixed, voice, cutoffMod) * voice.envelope;
+}
+
+void SynthEngine::render(float* const* output, int numChannels, int numSamples) {
+    if (output == nullptr || numChannels <= 0 || numSamples <= 0)
+        return;
+
+    for (int channel = 0; channel < numChannels; ++channel)
+        std::fill(output[channel], output[channel] + numSamples, 0.0f);
+
+    if (delayBuffer_.empty())
+        return;
+
+    const auto delayLength = delayBuffer_.size();
+    const auto delaySamples = static_cast<std::size_t>(params_.delayTimeSeconds * sampleRate_);
+    const auto reverb = params_.reverbMix;
+    const double lfoInc = static_cast<double>(params_.lfo1RateHz) / sampleRate_;
+
+    float peak = 0.0f;
+
+    for (int sample = 0; sample < numSamples; ++sample) {
+        lfoPhase_ = std::fmod(lfoPhase_ + lfoInc, 1.0);
+        float lfoVal = 0.0f;
+        switch (params_.lfo1Shape) {
+            case 1: lfoVal = static_cast<float>(std::sin(lfoPhase_ * 2.0 * pi)); break;
+            case 2: lfoVal = static_cast<float>(2.0 * lfoPhase_ - 1.0); break;
+            case 3: lfoVal = lfoPhase_ < 0.5 ? 1.0f : -1.0f; break;
+            default: lfoVal = static_cast<float>(1.0 - 4.0 * std::abs(lfoPhase_ - 0.5)); break;
+        }
+
+        float dry = 0.0f;
+        for (auto& voice : voices_)
+            if (voice.active)
+                dry += nextSample(voice, lfoVal);
+
+        const float driveGain = 1.2f + params_.driveAmount * 6.5f;
+        dry = std::tanh(dry * driveGain) * params_.masterGain;
+
+        const auto readIndex = (delayWriteIndex_ + delayLength - std::min(delaySamples, delayLength - 1)) % delayLength;
+        const auto delayed = delayBuffer_[readIndex];
+        delayBuffer_[delayWriteIndex_] = dry + delayed * params_.delayFeedback;
+        delayWriteIndex_ = (delayWriteIndex_ + 1) % delayLength;
+
+        reverbState_[0] = reverbState_[0] * 0.997f + dry * 0.003f;
+        reverbState_[1] = reverbState_[1] * 0.991f + reverbState_[0] * 0.009f;
+        reverbState_[2] = reverbState_[2] * 0.983f + reverbState_[1] * 0.017f;
+        const auto wet = delayed * params_.delayMix + reverbState_[2] * reverb;
+        const auto value = dry + wet;
+
+        peak = std::max(peak, std::abs(value));
+
+        for (int channel = 0; channel < numChannels; ++channel)
+            output[channel][sample] = value;
+    }
+
+    currentOutputLevel_ = peak;
+}
+
+} // namespace hz444
+
