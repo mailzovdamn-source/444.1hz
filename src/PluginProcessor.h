@@ -4,8 +4,17 @@
 #include "SynthEngine.h"
 
 #include <JuceHeader.h>
+#include <vector>
 
 class PluginEditor;
+
+struct SoundBankItem {
+    juce::String name;
+    juce::String category;
+    int factoryIndex = -1;
+    juce::File file;
+    bool isWavetable = false;
+};
 
 class PluginProcessor final : public juce::AudioProcessor {
 public:
@@ -36,16 +45,28 @@ public:
     void setStateInformation(const void* data, int sizeInBytes) override;
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+
+    void rescanSoundBank();
+    const std::vector<SoundBankItem>& getSoundBank() const noexcept { return soundBank; }
+    void selectBankItem(int index);
+    bool loadExternalAudioFile(const juce::File& file, bool forceWavetable = false);
+    void importFolderToOneShots(const juce::File& folder);
+    int getActiveBankIndex() const noexcept { return activeBankIndex; }
+
     void loadFactoryPreset(int index);
+    float getOutputLevel() const noexcept { return synth.getCurrentOutputLevel(); }
     juce::AudioProcessorValueTreeState& valueTreeState() noexcept { return parameters; }
 
 private:
     void updateSynthParameters();
+    void ensureDefaultDirectories();
 
     juce::AudioProcessorValueTreeState parameters;
     hz444::SynthEngine synth;
+    juce::AudioFormatManager formatManager;
+    std::vector<SoundBankItem> soundBank;
+    int activeBankIndex = 0;
     double sampleRate = 48000.0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PluginProcessor)
 };
-
