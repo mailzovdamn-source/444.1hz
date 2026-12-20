@@ -169,7 +169,8 @@ void WaveDisplay::paint(juce::Graphics& g) {
         if (i == 0) wavePath.startNewSubPath(px, py);
         else wavePath.lineTo(px, py);
     }
-
+    g.setColour(kNeonGlow);
+    g.strokePath(wavePath, juce::PathStrokeType(1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     g.setColour(kNeonGlow);
     g.strokePath(wavePath, juce::PathStrokeType(1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 }
@@ -188,11 +189,23 @@ void FilterDisplay::paint(juce::Graphics& g) {
 
     const float cutoff = state.getRawParameterValue("cutoff")->load();
     const float res = state.getRawParameterValue("resonance")->load();
-    void FilterDisplay::paint(juce::Graphics& g) {
-    auto bounds = getLocalBounds().toFloat().reduced(1.0f);
-    g.setColour(juce::Colour::fromRGB(12, 9, 23));
-    g.fillRoundedRectangle(bounds, 6.0f);
-    g.setColour(kBorderDim);
+    const float normX = juce::jlimit(0.05f, 0.95f, std::log10(cutoff / 40.0f) / std::log10(20000.0f / 40.0f));
+
+    const auto inner = bounds.reduced(8.0f, 10.0f);
+    const float cutX = inner.getX() + normX * inner.getWidth();
+    const float baseY = inner.getCentreY();
+    const float peakY = inner.getY() + (1.0f - res) * (inner.getHeight() * 0.45f);
+
+    juce::Path p;
+    p.startNewSubPath(inner.getX(), baseY);
+    p.lineTo(juce::jmax(inner.getX(), cutX - 18.0f), baseY);
+    p.quadraticTo(cutX, peakY, juce::jmin(inner.getRight(), cutX + 12.0f), baseY);
+    p.lineTo(inner.getRight(), inner.getBottom());
+
+    g.setColour(kNeonGlow);
+    g.strokePath(p, juce::PathStrokeType(1.8f));
+}
+;
     g.drawRoundedRectangle(bounds, 6.0f, 1.0f);
 
     const float cutoff = state.getRawParameterValue("cutoff")->load();
