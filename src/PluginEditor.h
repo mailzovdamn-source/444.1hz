@@ -70,7 +70,7 @@ public:
     void paint(juce::Graphics& g) override;
 
 private:
-    int shape = 0; // 0 Triangle, 1 Sine, 2 Saw, 3 Square
+    int shape = 0;
 };
 
 class FxCurveDisplay final : public juce::Component {
@@ -81,7 +81,7 @@ public:
 
 private:
     juce::AudioProcessorValueTreeState& state;
-    int mode = 0; // 0 Delay, 1 Reverb, 2 Master
+    int mode = 0;
 };
 
 class VuMeterComponent final : public juce::Component {
@@ -101,10 +101,11 @@ public:
     void resized() override;
     void paint(juce::Graphics& g) override;
 
+    void refreshList();
     void selectNext();
     void selectPrevious();
-    void selectIndex(int presetIndex);
-    int getCurrentPresetIndex() const noexcept { return currentPresetIndex; }
+    void selectIndex(int bankIndex);
+    int getCurrentPresetIndex() const noexcept { return currentBankIndex; }
     juce::String getCurrentPresetName() const;
 
     std::function<void(int, const juce::String&)> onPresetSelected;
@@ -113,7 +114,7 @@ private:
     struct RowItem {
         bool isCategory = false;
         juce::String label;
-        int presetIndex = -1;
+        int bankIndex = -1;
     };
 
     int getNumRows() override;
@@ -124,9 +125,12 @@ private:
 
     PluginProcessor& processor;
     juce::TextEditor searchBox;
+    juce::TextButton importFolderBtn{"+ IMPORT ONESHOTS"};
+    juce::TextButton rescanBtn{"REFRESH"};
     juce::ListBox listBox;
     std::vector<RowItem> rows;
-    int currentPresetIndex = 0;
+    std::unique_ptr<juce::FileChooser> fileChooser;
+    int currentBankIndex = 0;
 };
 
 class PluginEditor final : public juce::AudioProcessorEditor, private juce::Timer {
@@ -158,6 +162,8 @@ private:
     void layoutKnobRow(std::vector<KnobUnit*> knobs, juce::Rectangle<int> area);
     void updateFxTabVisibility();
     void updateTopTabs();
+    void updatePolyMonoButtons();
+    void updateLfoButtons(int activeIdx);
 
     void drawGrungeTexture(juce::Graphics& g, juce::Rectangle<float> bounds, uint32_t seed, bool withLogo, bool rightAlignLogo);
     void drawStar(juce::Graphics& g, juce::Point<float> center, float outerR, float innerR, float angleRad, juce::Colour stroke, juce::Colour fill);
@@ -169,6 +175,7 @@ private:
     // Top bar
     juce::TextButton tabMain{"MAIN"}, tabFx{"FX"}, tabMatrix{"MATRIX"}, tabPresets{"PRESETS"};
     juce::TextButton prevPresetBtn{"<"}, nextPresetBtn{">"};
+    juce::TextButton loadWavBtn{"LOAD WAV / SERUM"};
     juce::Label presetNameDisplay;
     int activeTopTab = 0;
 
@@ -196,23 +203,27 @@ private:
     juce::TextButton envBtnA{"A"}, envBtnD{"D"}, envBtnS{"S"}, envBtnR{"R"};
     KnobUnit attackKnob, decayKnob, sustainKnob, releaseKnob;
 
-    // LFO
+    // LFO & MATRIX
     LfoDisplay lfoDisplay;
     juce::TextButton lfoBtn1{"1"}, lfoBtn2{"2"}, lfoBtn3{"3"};
     juce::ComboBox lfoShapeBox;
-    KnobUnit lfoRateMockKnob, lfoAmountMockKnob;
+    std::unique_ptr<ComboAttachment> lfoShapeAtt;
+    KnobUnit lfoRateKnob, lfoCutoffKnob, lfoPitchKnob, lfoWtKnob;
+    int activeLfoSlot = 0;
 
-    // POLY / MONO
-    juce::TextButton polyBtn{"POLY"}, monoBtn{"MONO"};
-    KnobUnit polySpreadMockKnob;
+    // POLY / MONO & SAMPLE
+    juce::TextButton polyBtn{"POLY"}, monoBtn{"MONO"}, oneShotToggleBtn{"1-SHOT"};
+    KnobUnit glideKnob, sampleStartKnob, sampleTuneKnob;
 
     // FX RACK (Bottom)
     int activeFxTab = 0;
-    juce::TextButton fxDelayTab{"DELAY"}, fxReverbTab{"REVERB"}, fxMasterTab{"MASTER"};
+    juce::TextButton fxDelayTab{"DELAY"}, fxReverbTab{"REVERB"}, fxMasterTab{"DRIVE / MASTER"};
     FxCurveDisplay fxCurve1, fxCurve2;
 
     KnobUnit delayMixKnob, delayTimeKnob, delayFeedbackKnob;
-    KnobUnit reverbMixKnob, masterGainKnob, subMixKnob;
+    KnobUnit reverbMixKnob, driveKnob, masterGainKnob;
+
+    std::unique_ptr<juce::FileChooser> topFileChooser;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PluginEditor)
 };
