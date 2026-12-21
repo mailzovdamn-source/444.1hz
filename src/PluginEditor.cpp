@@ -411,6 +411,16 @@ void PresetBrowserComponent::listBoxItemClicked(int rowNumber, const juce::Mouse
     if (!row.isCategory && row.bankIndex >= 0)
         selectIndex(row.bankIndex);
 }
+void PresetBrowserComponent::selectIndex(int bankIndex) {
+    const auto& bank = processor.getSoundBank();
+    if (bank.empty()) return;
+    currentBankIndex = juce::jlimit(0, static_cast<int>(bank.size()) - 1, bankIndex);
+    processor.selectBankItem(currentBankIndex);
+    listBox.repaint();
+    if (onPresetSelected)
+        onPresetSelected(currentBankIndex, getCurrentPresetName());
+}
+
 void PresetBrowserComponent::selectNext() {
     const auto& bank = processor.getSoundBank();
     if (bank.empty()) return;
