@@ -314,13 +314,6 @@ void VuMeterComponent::paint(juce::Graphics& g) {
     g.fillRoundedRectangle(bounds, 4.0f);
     const float h = bounds.getHeight() * level;
     addAndMakeVisible(searchBox);
-    searchBox.setTextToShowWhenEmpty("Search presets / oneshots...", kTextMuted);
-    searchBox.onTextChange = [this] { rebuildRows(); };
-
-    addAndMakeVisible(importFolderBtn);
-    importFolderBtn.setColour(juce::TextButton::buttonColourId, kNeonPurple.withAlpha(0.3f));
-    importFolderBtn.onClick = [this] {
-        fileChooser = std::make_unique<juce::FileChooser>("Select Folder with One-Shots",
                                                           juce::File::getSpecialLocation(juce::File::userDesktopDirectory));
         fileChooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
                                  [this](const juce::FileChooser& fc) {
