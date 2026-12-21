@@ -294,7 +294,6 @@ void FxCurveDisplay::paint(juce::Graphics& g) {
         g.strokePath(p, juce::PathStrokeType(2.0f));
     }
 }
-
 void VuMeterComponent::setLevel(float newLevel) {
     level = juce::jlimit(0.0f, 1.0f, newLevel);
     repaint();
@@ -309,11 +308,18 @@ void VuMeterComponent::paint(juce::Graphics& g) {
     g.fillRoundedRectangle(bounds.getX() + 2.0f, bounds.getBottom() - h, bounds.getWidth() - 4.0f, h, 3.0f);
 }
 
-    auto bounds = getLocalBounds().toFloat().reduced(1.0f);
-    g.setColour(juce::Colour::fromRGB(12, 9, 23));
-    g.fillRoundedRectangle(bounds, 4.0f);
-    const float h = bounds.getHeight() * level;
+// ============================================================================
+// PresetBrowserComponent (поддержка 50+ ваншотов и таблиц Serum)
+// ============================================================================
+PresetBrowserComponent::PresetBrowserComponent(PluginProcessor& proc) : processor(proc) {
     addAndMakeVisible(searchBox);
+    searchBox.setTextToShowWhenEmpty("Search presets / oneshots...", kTextMuted);
+    searchBox.onTextChange = [this] { rebuildRows(); };
+
+    addAndMakeVisible(importFolderBtn);
+    importFolderBtn.setColour(juce::TextButton::buttonColourId, kNeonPurple.withAlpha(0.3f));
+    importFolderBtn.onClick = [this] {
+        fileChooser = std::make_unique<juce::FileChooser>("Select Folder with One-Shots",
                                                           juce::File::getSpecialLocation(juce::File::userDesktopDirectory));
         fileChooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
                                  [this](const juce::FileChooser& fc) {
@@ -411,6 +417,7 @@ void PresetBrowserComponent::listBoxItemClicked(int rowNumber, const juce::Mouse
     if (!row.isCategory && row.bankIndex >= 0)
         selectIndex(row.bankIndex);
 }
+
 void PresetBrowserComponent::selectIndex(int bankIndex) {
     const auto& bank = processor.getSoundBank();
     if (bank.empty()) return;
