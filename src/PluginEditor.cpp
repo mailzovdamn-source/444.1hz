@@ -313,14 +313,6 @@ void VuMeterComponent::paint(juce::Graphics& g) {
     g.setColour(juce::Colour::fromRGB(12, 9, 23));
     g.fillRoundedRectangle(bounds, 4.0f);
     const float h = bounds.getHeight() * level;
-    g.setColour(kNeonGlow);
-    g.fillRoundedRectangle(bounds.getX() + 2.0f, bounds.getBottom() - h, bounds.getWidth() - 4.0f, h, 3.0f);
-}
-
-// ============================================================================
-// PresetBrowserComponent (поддержка 50+ ваншотов и таблиц Serum)
-// ============================================================================
-PresetBrowserComponent::PresetBrowserComponent(PluginProcessor& proc) : processor(proc) {
     addAndMakeVisible(searchBox);
     searchBox.setTextToShowWhenEmpty("Search presets / oneshots...", kTextMuted);
     searchBox.onTextChange = [this] { rebuildRows(); };
